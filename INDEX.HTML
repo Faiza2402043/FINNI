@@ -117,6 +117,14 @@ h1 { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 
 .followup button { padding:10px 13px; border-radius:9px; color:#fff; background:var(--accent); }
 .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
 @media (max-width:600px) { .topbar { padding:17px 18px; } .hero { margin-top:48px; } .hero.compact h1 { font-size:42px; } .search-box { padding-left:14px; } .search-submit { padding:11px 13px; font-size:0; } .search-submit:after { content:'↗'; font-size:20px; } .result-toolbar { align-items:flex-start; flex-direction:column; } .results-shell { margin-top:20px; } }
+.filters { overflow-x:auto; scrollbar-width:none; }
+.filters::-webkit-scrollbar { display:none; }
+.filter, .mode, .chip, .filter-select { white-space:nowrap; }
+.result-toolbar { flex-wrap:wrap; }
+.result-toolbar > .filters:last-child { margin-left:auto; }
+.search-box input { caret-color:var(--accent); }
+.home-sections { animation:fade-up .5s ease both; }
+@keyframes fade-up { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
 </style>
 </head>
 <body>
@@ -230,6 +238,7 @@ async function runSearch(raw, requestedTab = null) {
     if (!query) { $('resultsShell').hidden = true; $('homeSections').hidden = false; $('hero').classList.remove('compact'); return; }
     state.query = query;
     state.tab = commandTab(raw) || requestedTab || 'all';
+    $('query').placeholder = state.tab === 'all' ? 'Ask FINNI anything...' : `Search ${state.tab === 'places' ? 'Maps / Places' : state.tab} on FINNI...`;
     saveHistory(query);
     $('hero').classList.add('compact'); $('homeSections').hidden = true; $('resultsShell').hidden = false;
     document.querySelectorAll('.filter').forEach(button => button.classList.toggle('active', button.dataset.tab === state.tab));
@@ -315,7 +324,7 @@ document.addEventListener('change', event => {
     if (checkbox) { const result = state.lastData?.results?.[Number(checkbox.dataset.compare)]; if (result) { checkbox.checked ? state.selected.add(result.url) : state.selected.delete(result.url); renderComparePanel(); } }
 });
 function renderComparePanel() { let panel = $('comparePanel'); if (!panel) { $('resultContent').insertAdjacentHTML('afterbegin', '<section class="compare-panel" id="comparePanel"></section>'); panel = $('comparePanel'); } const selected = [...state.selected].map(url => state.lastData?.results?.find(item => item.url === url)).filter(Boolean); panel.innerHTML = selected.length < 2 ? '<p class="empty-note">Select at least two sources to compare them.</p>' : `<p class="eyebrow">Source Compare · factual fields only</p><div class="compare-grid">${selected.map(item => `<article class="compare-item"><h3>${escapeHTML(item.title)}</h3><p><strong>Publisher:</strong> ${escapeHTML(domain(item.url))}</p><p><strong>Main claim:</strong> ${escapeHTML(item.snippet || 'Not available')}</p><p><a href="${escapeHTML(item.url)}" target="_blank" rel="noopener noreferrer">Open source ↗</a></p></article>`).join('')}</div>`; }
-document.querySelectorAll('.filter').forEach(button => button.addEventListener('click', () => { state.tab = button.dataset.tab; document.querySelectorAll('.filter').forEach(item => item.classList.toggle('active', item === button)); if (state.query) runSearch(state.query, state.tab); else { $('resultsShell').hidden = false; $('homeSections').hidden = true; $('hero').classList.add('compact'); setState(`${button.textContent} search`, `Enter a query to search ${button.textContent.toLowerCase()} results.`); $('query').focus(); } }));
+document.querySelectorAll('.filter').forEach(button => button.addEventListener('click', () => { state.tab = button.dataset.tab; document.querySelectorAll('.filter').forEach(item => item.classList.toggle('active', item === button)); if (state.query) runSearch(state.query, state.tab); else { $('resultsShell').hidden = true; $('homeSections').hidden = false; $('hero').classList.remove('compact'); $('query').placeholder = `Search ${button.textContent} on FINNI...`; $('query').focus(); } }));
 $('safeSearch').onchange = event => { state.safeSearch = event.target.checked; if (state.query && state.tab === 'all') runSearch(state.query, 'all'); };
 $('dateFilter').onchange = event => { state.date = event.target.value; if (state.query && state.tab === 'all') runSearch(state.query, 'all'); };
 $('clearHistory').onclick = () => { localStorage.removeItem('finni-history'); renderHistory(); };
