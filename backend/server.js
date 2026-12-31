@@ -1,8 +1,9 @@
+import 'dotenv/config';
 import http from 'node:http';
 import { searchWeb, suggestions, images, places, smartSearch, deepSearch } from './services.js';
 
 const port = Number(process.env.FINNI_PORT || 8787);
-const allowedOrigin = process.env.FINNI_ALLOWED_ORIGIN || 'http://localhost:3000';
+const allowedOrigin = process.env.FINNI_ALLOWED_ORIGIN || '*';
 const requests = new Map();
 const WINDOW_MS = 60_000;
 const MAX_REQUESTS = 60;

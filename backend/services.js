@@ -21,15 +21,106 @@ async function json(url, options = {}) {
   return response.json();
 }
 
-export async function searchWeb(query, options = {}) {
-  const key = `web:${query}:${options.safe !== false}:${options.date || ''}`;
-  const hit = cached(key);
-  if (hit) return hit;
-  const params = new URLSearchParams({ q: query, format: 'json', no_html: '1', skip_disambig: '1', kp: options.safe === false ? '-2' : '1' });
+function googleDateRestriction(date) {
+  return ({ d: 'd1', w: 'd7', m: 'm1' })[date] || '';
+}
+
+async function searchGoogle(query, options) {
+  const params = new URLSearchParams({
+    key: process.env.GOOGLE_API_KEY,
+    cx: process.env.GOOGLE_CSE_ID,
+    q: query,
+    num: '10',
+    safe: options.safe === false ? 'off' : 'active',
+  });
+  const dateRestrict = googleDateRestriction(options.date);
+  if (dateRestrict) params.set('dateRestrict', dateRestrict);
+  const data = await json(`https://www.googleapis.com/customsearch/v1?${params}`);
+  const results = (data.items || []).map(item => ({
+    title: item.title,
+    url: item.link,
+    snippet: item.snippet || '',
+  })).filter(item => item.title && item.url);
+  return { answer: null, results, related: [], provider: 'Google' };
+}
+
+async function searchDuckDuckGo(query, options) {
+  const params = new URLSearchParams({
+    q: query,
+    format: 'json',
+    no_html: '1',
+    skip_disambig: '1',
+    kp: options.safe === false ? '-2' : '1',
+  });
   if (options.date) params.set('df', options.date);
   const data = await json(`https://api.duckduckgo.com/?${params}`);
   const topics = (data.RelatedTopics || []).flatMap(item => item.Topics || [item]).filter(item => item.Text && item.FirstURL);
-  return store(key, { answer: data.AbstractText ? { title: data.Heading, text: data.AbstractText, url: data.AbstractURL } : null, results: topics.slice(0, 12).map(item => ({ title: item.Text.split(' - ')[0], url: item.FirstURL, snippet: item.Text })) });
+  return {
+    answer: data.AbstractText ? { title: data.Heading, text: data.AbstractText, url: data.AbstractURL } : null,
+    results: topics.slice(0, 12).map(item => ({ title: item.Text.split(' - ')[0], url: item.FirstURL, snippet: item.Text })),
+    related: [],
+    provider: 'DuckDuckGo',
+  };
+}
+
+async function searchWikipedia(query) {
+  try {
+    const pageName = encodeURIComponent(query.replace(/\s+/g, '_'));
+    const data = await json(`https://en.wikipedia.org/api/rest_v1/page/summary/${pageName}`);
+    if (!data.extract || !data.content_urls?.desktop?.page) return null;
+    return {
+      title: data.title || query,
+      url: data.content_urls.desktop.page,
+      snippet: data.extract,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function searchWeb(query, options = {}) {
+  const useGoogle = Boolean(process.env.GOOGLE_API_KEY && process.env.GOOGLE_CSE_ID);
+  const key = `web:${useGoogle ? 'google' : 'duckduckgo'}:${query}:${options.safe !== false}:${options.date || ''}`;
+  const hit = cached(key);
+  if (hit) return hit;
+  if (useGoogle) {
+    try {
+      const googleResults = await searchGoogle(query, options);
+      if (googleResults.results.length) return store(key, googleResults);
+    } catch (error) {
+      console.error('Google Custom Search failed; trying the fallback provider.', error.message);
+    }
+  }
+  const duckDuckGoResults = await searchDuckDuckGo(query, options);
+  if (duckDuckGoResults.answer || duckDuckGoResults.results.length) {
+    return store(key, duckDuckGoResults);
+  }
+
+  const wikipediaResult = await searchWikipedia(query);
+  if (wikipediaResult) {
+    return store(key, {
+      answer: { title: wikipediaResult.title, text: wikipediaResult.snippet, url: wikipediaResult.url },
+      results: [wikipediaResult],
+      related: [],
+      provider: 'Wikipedia',
+    });
+  }
+
+  const encodedQuery = encodeURIComponent(query);
+  return store(key, {
+    answer: null,
+    results: [{
+      title: `Search for "${query}" on DuckDuckGo`,
+      url: `https://duckduckgo.com/?q=${encodedQuery}`,
+      snippet: 'Open a broader web search for this question.',
+    }, {
+      title: `Search for "${query}" on Bing`,
+      url: `https://www.bing.com/search?q=${encodedQuery}`,
+      snippet: 'Try an alternative web index for additional sources.',
+    }],
+    related: [],
+    provider: 'FINNI fallback',
+  });
 }
 
 export async function suggestions(query) {
